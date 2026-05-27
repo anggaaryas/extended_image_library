@@ -402,7 +402,6 @@ class _ForwardingImageStreamCompleter extends ImageStreamCompleter {
     this.debugLabel = debugLabel;
     task.then(
       (ImageStreamCompleter value) {
-        resolved = true;
         if (_disposed) {
           // Add a listener since the delegate completer won't dispose if it never
           // had a listener.
@@ -412,21 +411,33 @@ class _ForwardingImageStreamCompleter extends ImageStreamCompleter {
         }
         completer = value;
         handle = completer.keepAlive();
-        completer.addListener(
-          ImageStreamListener(
-            (ImageInfo image, bool synchronousCall) {
-              setImage(image);
-            },
-            onChunk: (ImageChunkEvent event) {
-              reportImageChunkEvent(event);
-            },
-            onError: (Object exception, StackTrace? stackTrace) {
-              reportError(exception: exception, stack: stackTrace);
-            },
-          ),
+        resolved = true;
+        _listener = ImageStreamListener(
+          (ImageInfo image, bool synchronousCall) {
+            if (_disposed) {
+              return;
+            }
+            setImage(image);
+          },
+          onChunk: (ImageChunkEvent event) {
+            if (_disposed) {
+              return;
+            }
+            reportImageChunkEvent(event);
+          },
+          onError: (Object exception, StackTrace? stackTrace) {
+            if (_disposed) {
+              return;
+            }
+            reportError(exception: exception, stack: stackTrace);
+          },
         );
+        completer.addListener(_listener!);
       },
       onError: (Object error, StackTrace stack) {
+        if (_disposed) {
+          return;
+        }
         reportError(
           context: ErrorDescription('resolving an image stream completer'),
           exception: error,
@@ -442,15 +453,21 @@ class _ForwardingImageStreamCompleter extends ImageStreamCompleter {
   bool resolved = false;
   late final ImageStreamCompleter completer;
   late final ImageStreamCompleterHandle handle;
+  ImageStreamListener? _listener;
 
   bool _disposed = false;
 
   @override
   void onDisposed() {
+    _disposed = true;
     if (resolved) {
+      final ImageStreamListener? listener = _listener;
+      if (listener != null) {
+        completer.removeListener(listener);
+        _listener = null;
+      }
       handle.dispose();
     }
-    _disposed = true;
     super.onDisposed();
   }
 }
